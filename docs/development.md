@@ -14,3 +14,11 @@
 ## Проверка хранения сессий
 
 После миграции `0002_submissions.sql` выполните `SUBMISSIONS_TEST_DATABASE_URL="$CATALOG_DATABASE_URL" go test ./internal/auth -run TestPostgresSessionLifecycle -count=1`. Тест создаёт временного пользователя и удаляет его после проверки.
+
+## Учебные учётные записи и вход
+
+В локальном окружении задайте `SUBMISSIONS_DATABASE_URL` равным адресу базы из `CATALOG_DATABASE_URL`, а также два разных пароля не короче 12 байт в `STUDENT1_PASSWORD` и `STUDENT2_PASSWORD`. Затем выполните `go run ./cmd/submissions-seed`. Команда создаёт `student1` и `student2`; повторный запуск не меняет существующие пароли.
+
+Для локального HTTP запустите `SUBMISSIONS_INSECURE_COOKIE=1 go run ./cmd/submissions`. Сервис слушает порт 8082. `POST /api/session` принимает JSON с `username` и `password`, `GET /api/session` проверяет сессию, `DELETE /api/session` завершает её. Режим `SUBMISSIONS_INSECURE_COOKIE=1` допустим только локально; при HTTPS cookie всегда должен быть Secure.
+
+Полный тест HTTP-входа с реальной базой: `SUBMISSIONS_TEST_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" go test ./internal/auth -run TestPostgresHTTPLoginAndLogout -count=1`.
