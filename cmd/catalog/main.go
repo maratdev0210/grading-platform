@@ -51,5 +51,9 @@ func main() {
 		addr = ":8081"
 	}
 	log.Printf("catalog listening on %s", addr)
-	log.Fatal(http.ListenAndServe(addr, catalog.NewHandler(store)))
+	internalToken := os.Getenv("CATALOG_INTERNAL_TOKEN")
+	if internalToken != "" && len(internalToken) < 32 {
+		log.Fatal("CATALOG_INTERNAL_TOKEN must contain at least 32 bytes")
+	}
+	log.Fatal(http.ListenAndServe(addr, catalog.NewHandlerWithInternalToken(store, internalToken)))
 }
