@@ -40,3 +40,9 @@
 Задайте `RABBITMQ_URL`, например `amqp://grading:grading-local-dev@127.0.0.1:5673/`, и запустите `go run ./cmd/outbox-publisher` с ранее заданным `SUBMISSIONS_DATABASE_URL`. Процесс переносит события из таблицы outbox в долговечную очередь `grading.evaluate` и отмечает их доставленными только после подтверждения RabbitMQ. При ошибке событие остаётся доступным для повторной отправки. Пока worker не запущен, сообщения останутся в очереди.
 
 Для интеграционных проверок используйте `SUBMISSIONS_TEST_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" go test ./internal/outbox -run TestPostgresOutboxRetriesAfterPublishFailure -count=1` и `RABBITMQ_TEST_URL="$RABBITMQ_URL" go test ./internal/outbox -run TestRabbitPublisherConfirmsPersistentMessage -count=1`. Второй тест создаёт отдельную временную очередь и удаляет её после проверки.
+
+## Изолированный запуск Python
+
+Runner использует закреплённый digest образа Python 3.13 Alpine. Перед локальной проверкой загрузите образ: `docker pull python@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4cabb655293fca8a5`. Затем выполните `RUNNER_TEST_DOCKER=1 go test ./internal/runner -run TestDockerRunnerOutcomes -count=1 -v`. Тесты запускают код в отдельных контейнерах и проверяют правильный ответ, исключение, запрет записи в корневую файловую систему и лимиты времени, памяти и вывода.
+
+Контейнер запускается без сети и привилегий, с файловой системой только для чтения, временным `/tmp` и ограничениями CPU, памяти и числа процессов. Runner также не принимает лимиты выше собственных защитных максимумов. Docker должен быть доступен только на выделенном хосте worker; не передавайте Docker socket в публичные сервисы.
