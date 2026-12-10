@@ -22,3 +22,7 @@
 Для локального HTTP запустите `SUBMISSIONS_INSECURE_COOKIE=1 go run ./cmd/submissions`. Сервис слушает порт 8082. `POST /api/session` принимает JSON с `username` и `password`, `GET /api/session` проверяет сессию, `DELETE /api/session` завершает её. Режим `SUBMISSIONS_INSECURE_COOKIE=1` допустим только локально; при HTTPS cookie всегда должен быть Secure.
 
 Полный тест HTTP-входа с реальной базой: `SUBMISSIONS_TEST_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" go test ./internal/auth -run TestPostgresHTTPLoginAndLogout -count=1`.
+
+## Проверка приёма решений
+
+После миграции `0002_submissions.sql` выполните `SUBMISSIONS_TEST_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" go test ./internal/submissions -run TestPostgresCreateIsAtomicAndIdempotent -count=1`. Тест проверяет создание решения, запуска проверки и события в одной транзакции, повторные запросы с тем же ключом и конфликт при изменении исходного кода. Тестовые записи удаляются после выполнения.
