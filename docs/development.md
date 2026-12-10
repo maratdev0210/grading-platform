@@ -10,7 +10,7 @@
 5. Импортируйте задачу: `go run ./cmd/catalog-seed`. Повторный запуск с тем же файлом безопасен; изменение файла без увеличения версии отклоняется.
 6. Запустите каталог: `go run ./cmd/catalog`. Откройте `http://127.0.0.1:8081/api/tasks/maximum/versions/1`.
 
-Для будущего worker каталог может выдавать полный пакет тестов через `GET /internal/tasks/{taskId}/versions/{version}`. Маршрут включается только при заданном `CATALOG_INTERNAL_TOKEN` длиной не менее 32 байт и требует заголовок `Authorization: Bearer <token>`. Пакет содержит все тесты, лимиты и SHA-256 неизменяемых данных проверки; состояние приёма новых решений на этот хеш не влияет. Токен передавайте worker через окружение и не публикуйте. Проверка на локальной базе после импорта задачи: `CATALOG_TEST_DATABASE_URL="$CATALOG_DATABASE_URL" go test ./internal/catalog -run TestPostgresInternalAndPublicTaskViews -count=1`.
+Каталог выдаёт worker полный пакет тестов через `GET /internal/tasks/{taskId}/versions/{version}`. Маршрут включается только при заданном `CATALOG_INTERNAL_TOKEN` длиной не менее 32 байт и требует заголовок `Authorization: Bearer <token>`. Пакет содержит все тесты, лимиты и SHA-256 неизменяемых данных проверки; состояние приёма новых решений на этот хеш не влияет. Один и тот же токен передавайте каталогу и worker через окружение, не публикуйте его. Проверка на локальной базе после импорта задачи: `CATALOG_TEST_DATABASE_URL="$CATALOG_DATABASE_URL" go test ./internal/catalog -run TestPostgresInternalAndPublicTaskViews -count=1`.
 
 Файл `.env` не добавляется в репозиторий. Приведённый порт доступен только на локальном интерфейсе. Эти настройки предназначены для разработки; отдельные учётные записи сервисов и закрытая сеть появятся в конфигурации стенда.
 
@@ -51,3 +51,9 @@ Runner использует закреплённый digest образа Python 
 ## Состояние проверки worker
 
 Миграция `0003_worker_leases.sql` добавляет временный захват запуска проверки. Worker может атомарно забрать запуск, продлить срок захвата, вернуть его в очередь при временной ошибке и сохранить общий вердикт с результатами тестов одной транзакцией. Повторно доставленное сообщение не создаёт вторую проверку, а старый worker не может записать результат после перезахвата. Локальная интеграционная проверка: `WORKER_TEST_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" go test ./internal/worker -run TestPostgresRunLeaseAndCompletion -count=1 -v`.
+
+## Запуск worker
+
+Запустите каталог с `CATALOG_INTERNAL_TOKEN`, затем PostgreSQL и RabbitMQ. Для worker задайте `SUBMISSIONS_DATABASE_URL`, `RABBITMQ_URL`, `CATALOG_URL=http://127.0.0.1:8081` и тот же `CATALOG_INTERNAL_TOKEN`, после чего выполните `go run ./cmd/worker`. Отдельно запустите `go run ./cmd/outbox-publisher` с его переменными окружения. Worker получает сообщение из `grading.evaluate`, проверяет полный пакет тестов и его хеш, запускает Python в Docker, сохраняет итог и только затем подтверждает сообщение. При временной ошибке он удерживает сообщение и повторяет попытку; после сбоя процесса RabbitMQ доставит его снова.
+
+Сквозная локальная проверка: `WORKER_E2E_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" WORKER_E2E_RABBITMQ_URL="$RABBITMQ_URL" RUNNER_TEST_DOCKER=1 go test ./internal/worker -run TestWorkerEndToEnd -count=1 -v`. Она использует отдельного временного пользователя и допускает запуск только при пустой очереди и отсутствии чужих ожидающих событий outbox.

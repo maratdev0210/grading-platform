@@ -44,6 +44,10 @@ func NewDockerRunner() *DockerRunner {
 	return &DockerRunner{Image: PythonImage}
 }
 
+func (r *DockerRunner) ImageDigest() string {
+	return r.Image
+}
+
 func (r *DockerRunner) RunTest(ctx context.Context, source, input, expected string, limits catalog.Limits) (result Result, err error) {
 	if r.Image == "" || len(source) == 0 || len(source) > 65536 ||
 		limits.WallTimeMS < 1 || limits.WallTimeMS > 10000 ||
