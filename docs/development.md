@@ -57,3 +57,9 @@ Runner использует закреплённый digest образа Python 
 Запустите каталог с `CATALOG_INTERNAL_TOKEN`, затем PostgreSQL и RabbitMQ. Для worker задайте `SUBMISSIONS_DATABASE_URL`, `RABBITMQ_URL`, `CATALOG_URL=http://127.0.0.1:8081` и тот же `CATALOG_INTERNAL_TOKEN`, после чего выполните `go run ./cmd/worker`. Отдельно запустите `go run ./cmd/outbox-publisher` с его переменными окружения. Worker получает сообщение из `grading.evaluate`, проверяет полный пакет тестов и его хеш, запускает Python в Docker, сохраняет итог и только затем подтверждает сообщение. При временной ошибке он удерживает сообщение и повторяет попытку; после сбоя процесса RabbitMQ доставит его снова.
 
 Сквозная локальная проверка: `WORKER_E2E_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" WORKER_E2E_RABBITMQ_URL="$RABBITMQ_URL" RUNNER_TEST_DOCKER=1 go test ./internal/worker -run TestWorkerEndToEnd -count=1 -v`. Она использует отдельного временного пользователя и допускает запуск только при пустой очереди и отсутствии чужих ожидающих событий outbox.
+
+## Веб-интерфейс
+
+Установите зависимости командой `npm ci --prefix web`, затем запустите `npm run dev --prefix web` и откройте `http://127.0.0.1:5173`. Vite направляет `/api/tasks` в каталог на порту 8081, а `/api/session` и `/api/submissions` — в сервис решений на порту 8082. Для входа нужны учётные записи из `cmd/submissions-seed`. Чтобы решения переходили из очереди в итоговый статус, запустите также outbox publisher и worker.
+
+Интерфейс MVP показывает одну задачу `maximum` версии 1, принимает Python-код и отображает историю текущего пользователя. Сборка статических файлов: `npm run build --prefix web`; результат находится в `web/dist` и не добавляется в репозиторий. При размещении сборки на сервере маршруты `/api/tasks`, `/api/session` и `/api/submissions` нужно направить к соответствующим Go-сервисам через один домен.
