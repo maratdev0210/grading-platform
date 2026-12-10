@@ -30,3 +30,11 @@
 ## Проверка приёма решений
 
 После миграции `0002_submissions.sql` выполните `SUBMISSIONS_TEST_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" go test ./internal/submissions -run TestPostgresCreateIsAtomicAndIdempotent -count=1`. Тест проверяет создание решения, запуска проверки и события в одной транзакции, повторные запросы с тем же ключом и конфликт при изменении исходного кода. Тестовые записи удаляются после выполнения.
+
+## Очередь проверки
+
+Запустите RabbitMQ: `docker compose -f compose.dev.yml up -d rabbitmq`. Локальный AMQP-порт — `127.0.0.1:5673`, панель управления — `http://127.0.0.1:15673`. Пользователь — `grading`; пароль берётся из `RABBITMQ_PASSWORD` в `.env`, а если переменная не задана — `grading-local-dev`. Доступ к портам ограничен локальным интерфейсом.
+
+Задайте `RABBITMQ_URL`, например `amqp://grading:grading-local-dev@127.0.0.1:5673/`, и запустите `go run ./cmd/outbox-publisher` с ранее заданным `SUBMISSIONS_DATABASE_URL`. Процесс переносит события из таблицы outbox в долговечную очередь `grading.evaluate` и отмечает их доставленными только после подтверждения RabbitMQ. При ошибке событие остаётся доступным для повторной отправки. Пока worker не запущен, сообщения останутся в очереди.
+
+Для интеграционных проверок используйте `SUBMISSIONS_TEST_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" go test ./internal/outbox -run TestPostgresOutboxRetriesAfterPublishFailure -count=1` и `RABBITMQ_TEST_URL="$RABBITMQ_URL" go test ./internal/outbox -run TestRabbitPublisherConfirmsPersistentMessage -count=1`. Второй тест создаёт отдельную временную очередь и удаляет её после проверки.
