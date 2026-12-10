@@ -38,6 +38,20 @@ type testStore struct {
 	key     string
 }
 
+func (s *testStore) List(_ context.Context, ownerID string, limit, offset int) ([]Summary, error) {
+	if ownerID != "student-id" || limit != 2 || offset != 1 {
+		return nil, errors.New("unexpected list arguments")
+	}
+	return []Summary{{ID: "record-1", TaskID: "maximum", Status: "completed"}}, nil
+}
+
+func (s *testStore) Find(_ context.Context, ownerID, id string) (Detail, error) {
+	if ownerID != "student-id" || id != "00000000-0000-0000-0000-000000000001" {
+		return Detail{}, ErrSubmissionNotFound
+	}
+	return Detail{Summary: Summary{ID: id, TaskID: "maximum", Status: "completed"}, Source: "print(7)", RunID: "run-1"}, nil
+}
+
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -136,5 +150,43 @@ func TestHTTPCatalogReadsPublicVersion(t *testing.T) {
 	}
 	if _, err := client.FindVersion(context.Background(), "maximum", 2); !errors.Is(err, ErrTaskNotFound) {
 		t.Fatalf("missing version error=%v", err)
+	}
+}
+
+func TestReadSubmissionHTTP(t *testing.T) {
+	token, digest, err := auth.NewSessionToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(testSessions{digest: digest}, &testStore{}, &testCatalog{}, false)
+	send := func(path string, authenticated bool) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		if authenticated {
+			r.AddCookie(&http.Cookie{Name: "grading_session_dev", Value: token})
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	if got := send("/api/submissions?limit=2&offset=1", false); got.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated list status=%d", got.Code)
+	}
+	if got := send("/api/submissions?limit=101", true); got.Code != http.StatusBadRequest {
+		t.Fatalf("invalid limit status=%d", got.Code)
+	}
+	list := send("/api/submissions?limit=2&offset=1", true)
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"record-1"`) || strings.Contains(list.Body.String(), "source") {
+		t.Fatalf("list status=%d body=%s", list.Code, list.Body.String())
+	}
+	if got := send("/api/submissions/invalid", true); got.Code != http.StatusNotFound {
+		t.Fatalf("invalid id status=%d", got.Code)
+	}
+	if got := send("/api/submissions/00000000-0000-0000-0000-000000000002", true); got.Code != http.StatusNotFound {
+		t.Fatalf("other id status=%d", got.Code)
+	}
+	detail := send("/api/submissions/00000000-0000-0000-0000-000000000001", true)
+	if detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), `"source":"print(7)"`) || strings.Contains(detail.Body.String(), "testResults") {
+		t.Fatalf("detail status=%d body=%s", detail.Code, detail.Body.String())
 	}
 }

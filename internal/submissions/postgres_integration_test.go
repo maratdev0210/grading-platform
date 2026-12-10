@@ -120,4 +120,38 @@ func TestPostgresCreateIsAtomicAndIdempotent(t *testing.T) {
 	if err != nil || updated.Created || updated.Status != "running" {
 		t.Fatalf("repeated create after status update: %+v, %v", updated, err)
 	}
+	other, err := auth.NewPostgresStore(pool).CreateUser(ctx, "test_other_"+token[:16], "test-hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cleanupCtx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stop()
+		if _, err := pool.Exec(cleanupCtx, `DELETE FROM submissions.users WHERE id=$1`, other.ID); err != nil {
+			t.Errorf("delete other test user: %v", err)
+		}
+	})
+	page, err := store.List(ctx, user.ID, 1, 0)
+	if err != nil || len(page) != 1 || page[0].ID != second.ID {
+		t.Fatalf("first history page: %+v, %v", page, err)
+	}
+	page, err = store.List(ctx, user.ID, 1, 1)
+	if err != nil || len(page) != 1 || page[0].ID != first.ID {
+		t.Fatalf("second history page: %+v, %v", page, err)
+	}
+	page, err = store.List(ctx, other.ID, 20, 0)
+	if err != nil || len(page) != 0 {
+		t.Fatalf("other user history: %+v, %v", page, err)
+	}
+	if _, err := store.Find(ctx, other.ID, first.ID); !errors.Is(err, ErrSubmissionNotFound) {
+		t.Fatalf("other user accessed submission: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE submissions.evaluation_runs SET status='completed', verdict='accepted', score=true WHERE id=$1`, first.RunID); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := store.Find(ctx, user.ID, first.ID)
+	if err != nil || detail.Source != request.Source || detail.RunID != first.RunID ||
+		detail.Verdict == nil || *detail.Verdict != "accepted" || detail.Score == nil || !*detail.Score {
+		t.Fatalf("owner submission detail: %+v, %v", detail, err)
+	}
 }

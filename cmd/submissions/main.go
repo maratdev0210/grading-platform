@@ -43,7 +43,9 @@ func main() {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/api/session", sessionHandler)
-	mux.Handle("/api/submissions", submissions.NewHandler(authStore, submissions.NewPostgresStore(pool), catalog, secure))
+	submissionHandler := submissions.NewHandler(authStore, submissions.NewPostgresStore(pool), catalog, secure)
+	mux.Handle("/api/submissions", submissionHandler)
+	mux.Handle("/api/submissions/", submissionHandler)
 	addr := os.Getenv("SUBMISSIONS_ADDR")
 	if addr == "" {
 		addr = ":8082"
