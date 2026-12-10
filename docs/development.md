@@ -21,6 +21,8 @@
 
 Для локального HTTP запустите `SUBMISSIONS_INSECURE_COOKIE=1 go run ./cmd/submissions`. Сервис слушает порт 8082. `POST /api/session` принимает JSON с `username` и `password`, `GET /api/session` проверяет сессию, `DELETE /api/session` завершает её. Режим `SUBMISSIONS_INSECURE_COOKIE=1` допустим только локально; при HTTPS cookie всегда должен быть Secure.
 
+Сервис также принимает `POST /api/submissions` с действующей cookie-сессией, заголовком `Idempotency-Key` и JSON-полями `taskId`, `taskVersion`, `language`, `source`. Пример: `{"taskId":"maximum","taskVersion":1,"language":"python","source":"print(7)\n"}`. Перед записью сервис запрашивает версию задачи у каталога по `CATALOG_URL` (по умолчанию `http://127.0.0.1:8081`), поэтому каталог должен быть запущен. При первом приёме возвращается `201` с `id` и `runId`, при повторе с тем же ключом и кодом — `200`. Для другого кода с прежним ключом возвращается `409`.
+
 Полный тест HTTP-входа с реальной базой: `SUBMISSIONS_TEST_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" go test ./internal/auth -run TestPostgresHTTPLoginAndLogout -count=1`.
 
 ## Проверка приёма решений

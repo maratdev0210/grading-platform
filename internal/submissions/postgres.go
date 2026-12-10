@@ -31,6 +31,7 @@ type CreateRequest struct {
 type Accepted struct {
 	ID      string
 	RunID   string
+	Status  string
 	Created bool
 }
 
@@ -43,10 +44,8 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 }
 
 func (s *PostgresStore) Create(ctx context.Context, ownerID string, request CreateRequest, key string) (Accepted, error) {
-	if strings.TrimSpace(ownerID) == "" || strings.TrimSpace(request.TaskID) == "" || request.TaskVersion < 1 ||
-		request.Language != "python" || len(request.Source) == 0 || len(request.Source) > 65536 ||
-		!utf8.ValidString(request.Source) || len(key) < 1 || len(key) > 200 || strings.TrimSpace(key) == "" {
-		return Accepted{}, ErrInvalidSubmission
+	if err := ValidateCreateRequest(ownerID, request, key); err != nil {
+		return Accepted{}, err
 	}
 	encoded, err := json.Marshal(request)
 	if err != nil {
@@ -68,11 +67,11 @@ func (s *PostgresStore) Create(ctx context.Context, ownerID string, request Crea
 		request.Source, key, digest[:]).Scan(&accepted.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		var previous []byte
-		err = tx.QueryRow(ctx, `SELECT s.id::text, r.id::text, s.request_hash
+		err = tx.QueryRow(ctx, `SELECT s.id::text, r.id::text, s.status, s.request_hash
 			FROM submissions.submissions AS s
 			JOIN submissions.evaluation_runs AS r ON r.submission_id=s.id AND r.attempt=1
 			WHERE s.owner_id=$1 AND s.idempotency_key=$2`, ownerID, key).Scan(
-			&accepted.ID, &accepted.RunID, &previous)
+			&accepted.ID, &accepted.RunID, &accepted.Status, &previous)
 		if err != nil {
 			return Accepted{}, fmt.Errorf("find previous submission: %w", err)
 		}
@@ -88,6 +87,7 @@ func (s *PostgresStore) Create(ctx context.Context, ownerID string, request Crea
 		return Accepted{}, fmt.Errorf("insert submission: %w", err)
 	}
 	accepted.Created = true
+	accepted.Status = "queued"
 	if err := tx.QueryRow(ctx, `INSERT INTO submissions.evaluation_runs
 		(submission_id, language_profile) VALUES ($1,$2) RETURNING id::text`,
 		accepted.ID, languageProfile).Scan(&accepted.RunID); err != nil {
@@ -108,4 +108,13 @@ func (s *PostgresStore) Create(ctx context.Context, ownerID string, request Crea
 		return Accepted{}, fmt.Errorf("commit submission: %w", err)
 	}
 	return accepted, nil
+}
+
+func ValidateCreateRequest(ownerID string, request CreateRequest, key string) error {
+	if strings.TrimSpace(ownerID) == "" || strings.TrimSpace(request.TaskID) == "" || request.TaskVersion < 1 ||
+		request.Language != "python" || len(request.Source) == 0 || len(request.Source) > 65536 ||
+		!utf8.ValidString(request.Source) || len(key) < 1 || len(key) > 200 || strings.TrimSpace(key) == "" {
+		return ErrInvalidSubmission
+	}
+	return nil
 }

@@ -55,7 +55,7 @@ func TestPostgresCreateIsAtomicAndIdempotent(t *testing.T) {
 	store := NewPostgresStore(pool)
 	request := CreateRequest{TaskID: "maximum", TaskVersion: 1, Language: "python", Source: "print(max(map(int, input().split())))\n"}
 	first, err := store.Create(ctx, user.ID, request, "key-1")
-	if err != nil || !first.Created || first.ID == "" || first.RunID == "" {
+	if err != nil || !first.Created || first.ID == "" || first.RunID == "" || first.Status != "queued" {
 		t.Fatalf("first create: %+v, %v", first, err)
 	}
 	var runCount, eventCount int
@@ -112,5 +112,12 @@ func TestPostgresCreateIsAtomicAndIdempotent(t *testing.T) {
 	}
 	if runCount != 1 {
 		t.Fatalf("concurrent retries created %d runs", runCount)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE submissions.submissions SET status='running' WHERE id=$1`, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := store.Create(ctx, user.ID, request, "key-1")
+	if err != nil || updated.Created || updated.Status != "running" {
+		t.Fatalf("repeated create after status update: %+v, %v", updated, err)
 	}
 }

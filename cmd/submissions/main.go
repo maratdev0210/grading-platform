@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/maratdev0210/grading-platform/internal/auth"
+	"github.com/maratdev0210/grading-platform/internal/submissions"
 )
 
 func main() {
@@ -27,16 +28,28 @@ func main() {
 		log.Fatal(err)
 	}
 	secure := os.Getenv("SUBMISSIONS_INSECURE_COOKIE") != "1"
-	handler, err := auth.NewHandler(auth.NewPostgresStore(pool), secure)
+	authStore := auth.NewPostgresStore(pool)
+	sessionHandler, err := auth.NewHandler(authStore, secure)
 	if err != nil {
 		log.Fatal(err)
 	}
+	catalogURL := os.Getenv("CATALOG_URL")
+	if catalogURL == "" {
+		catalogURL = "http://127.0.0.1:8081"
+	}
+	catalog, err := submissions.NewHTTPCatalog(catalogURL, &http.Client{Timeout: 3 * time.Second})
+	if err != nil {
+		log.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/api/session", sessionHandler)
+	mux.Handle("/api/submissions", submissions.NewHandler(authStore, submissions.NewPostgresStore(pool), catalog, secure))
 	addr := os.Getenv("SUBMISSIONS_ADDR")
 	if addr == "" {
 		addr = ":8082"
 	}
 	server := &http.Server{
-		Addr: addr, Handler: handler,
+		Addr: addr, Handler: mux,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

@@ -19,6 +19,29 @@ type SessionStore interface {
 	DeleteSession(context.Context, [32]byte) error
 }
 
+type SessionLookup interface {
+	UserBySession(context.Context, [32]byte) (User, error)
+}
+
+func UserFromRequest(r *http.Request, store SessionLookup, secureCookies bool) (User, error) {
+	cookie, err := r.Cookie(sessionCookieName(secureCookies))
+	if err != nil {
+		return User{}, ErrSessionNotFound
+	}
+	digest, err := SessionTokenHash(cookie.Value)
+	if err != nil {
+		return User{}, ErrSessionNotFound
+	}
+	return store.UserBySession(r.Context(), digest)
+}
+
+func sessionCookieName(secure bool) string {
+	if secure {
+		return "__Host-grading_session"
+	}
+	return "grading_session_dev"
+}
+
 type sessionHandler struct {
 	store      SessionStore
 	secure     bool
@@ -31,10 +54,7 @@ func NewHandler(store SessionStore, secureCookies bool) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	name := "grading_session_dev"
-	if secureCookies {
-		name = "__Host-grading_session"
-	}
+	name := sessionCookieName(secureCookies)
 	h := &sessionHandler{store: store, secure: secureCookies, dummyHash: dummy, cookieName: name}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/session", h.login)
