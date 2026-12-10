@@ -1,0 +1,22 @@
+{
+  "taskId": "maximum",
+  "version": 1,
+  "title": "Максимум последовательности",
+  "statement": "Дано n (1 ≤ n ≤ 100000), затем n целых чисел. Выведите наибольшее число.",
+  "language": "python",
+  "compareMode": "tokens",
+  "acceptingSubmissions": true,
+  "limits": {
+    "wallTimeMs": 1000,
+    "memoryMiB": 128,
+    "outputBytes": 65536
+  },
+  "tests": [
+    {"id": "sample", "input": "3\n2 7 4\n", "expectedOutput": "7\n", "required": true, "visible": true},
+    {"id": "negative", "input": "3\n-8 -3 -5\n", "expectedOutput": "-3\n", "required": true, "visible": false},
+    {"id": "single", "input": "1\n-12\n", "expectedOutput": "-12\n", "required": true, "visible": false},
+    {"id": "first", "input": "5\n9 4 3 2 1\n", "expectedOutput": "9\n", "required": true, "visible": false},
+    {"id": "last", "input": "5\n1 2 3 4 9\n", "expectedOutput": "9\n", "required": true, "visible": false},
+    {"id": "equal", "input": "4\n5 5 5 5\n", "expectedOutput": "5\n", "required": true, "visible": false}
+  ]
+}
