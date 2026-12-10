@@ -5,6 +5,7 @@
 3. Примените миграции по порядку, каждую один раз:
    - `docker compose -f compose.dev.yml exec -T postgres psql -v ON_ERROR_STOP=1 --single-transaction -U grading -d grading -f - < db/migrations/0001_catalog.sql`
    - `docker compose -f compose.dev.yml exec -T postgres psql -v ON_ERROR_STOP=1 --single-transaction -U grading -d grading -f - < db/migrations/0002_submissions.sql`
+   - `docker compose -f compose.dev.yml exec -T postgres psql -v ON_ERROR_STOP=1 --single-transaction -U grading -d grading -f - < db/migrations/0003_worker_leases.sql`
 4. Задайте `CATALOG_DATABASE_URL` с тем же паролем и портом, например `postgres://grading:your-password@127.0.0.1:5433/grading?sslmode=disable`.
 5. Импортируйте задачу: `go run ./cmd/catalog-seed`. Повторный запуск с тем же файлом безопасен; изменение файла без увеличения версии отклоняется.
 6. Запустите каталог: `go run ./cmd/catalog`. Откройте `http://127.0.0.1:8081/api/tasks/maximum/versions/1`.
@@ -46,3 +47,7 @@
 Runner использует закреплённый digest образа Python 3.13 Alpine. Перед локальной проверкой загрузите образ: `docker pull python@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4cabb655293fca8a5`. Затем выполните `RUNNER_TEST_DOCKER=1 go test ./internal/runner -run TestDockerRunnerOutcomes -count=1 -v`. Тесты запускают код в отдельных контейнерах и проверяют правильный ответ, исключение, запрет записи в корневую файловую систему и лимиты времени, памяти и вывода.
 
 Контейнер запускается без сети и привилегий, с файловой системой только для чтения, временным `/tmp` и ограничениями CPU, памяти и числа процессов. Runner также не принимает лимиты выше собственных защитных максимумов. Docker должен быть доступен только на выделенном хосте worker; не передавайте Docker socket в публичные сервисы.
+
+## Состояние проверки worker
+
+Миграция `0003_worker_leases.sql` добавляет временный захват запуска проверки. Worker может атомарно забрать запуск, продлить срок захвата, вернуть его в очередь при временной ошибке и сохранить общий вердикт с результатами тестов одной транзакцией. Повторно доставленное сообщение не создаёт вторую проверку, а старый worker не может записать результат после перезахвата. Локальная интеграционная проверка: `WORKER_TEST_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" go test ./internal/worker -run TestPostgresRunLeaseAndCompletion -count=1 -v`.
