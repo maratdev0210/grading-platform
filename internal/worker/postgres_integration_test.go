@@ -91,7 +91,7 @@ func TestPostgresRunLeaseAndCompletion(t *testing.T) {
 		t.Fatalf("finished run was claimed: %v", err)
 	}
 	detail, err := submissionStore.Find(ctx, user.ID, accepted.ID)
-	if err != nil || detail.Status != "completed" || detail.Verdict == nil || *detail.Verdict != "accepted" || detail.Score == nil || !*detail.Score {
+	if err != nil || detail.Status != "completed" || detail.Verdict == nil || *detail.Verdict != "accepted" || detail.Score == nil || !*detail.Score || detail.TestSummary == nil || detail.TestSummary.Passed != 2 || detail.TestSummary.Total != 2 {
 		t.Fatalf("completed submission: %+v, %v", detail, err)
 	}
 	var count int
@@ -111,7 +111,7 @@ func TestPostgresRunLeaseAndCompletion(t *testing.T) {
 		t.Fatal(err)
 	}
 	failedDetail, err := submissionStore.Find(ctx, user.ID, failed.ID)
-	if err != nil || failedDetail.Status != "technical_error" || failedDetail.Verdict == nil || *failedDetail.Verdict != "technical_error" || failedDetail.Score != nil {
+	if err != nil || failedDetail.Status != "technical_error" || failedDetail.Verdict == nil || *failedDetail.Verdict != "technical_error" || failedDetail.Score != nil || failedDetail.TestSummary != nil {
 		t.Fatalf("technical failure must have no score: %+v, %v", failedDetail, err)
 	}
 	if _, err := store.ClaimRun(ctx, failed.RunID, 30*time.Second); !errors.Is(err, ErrRunFinished) {

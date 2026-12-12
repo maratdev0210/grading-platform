@@ -27,6 +27,7 @@ export type SubmissionDetail = Submission & {
   runId: string
   runStatus: string
   attempt: number
+  testSummary?: { passed: number; total: number }
 }
 
 type History = { items: Submission[]; limit: number; offset: number }

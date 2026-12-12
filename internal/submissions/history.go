@@ -26,10 +26,16 @@ type Summary struct {
 
 type Detail struct {
 	Summary
-	Source    string `json:"source"`
-	RunID     string `json:"runId"`
-	RunStatus string `json:"runStatus"`
-	Attempt   int    `json:"attempt"`
+	Source      string       `json:"source"`
+	RunID       string       `json:"runId"`
+	RunStatus   string       `json:"runStatus"`
+	Attempt     int          `json:"attempt"`
+	TestSummary *TestSummary `json:"testSummary,omitempty"`
+}
+
+type TestSummary struct {
+	Passed int `json:"passed"`
+	Total  int `json:"total"`
 }
 
 type rowScanner interface {
@@ -86,18 +92,24 @@ func (s *PostgresStore) Find(ctx context.Context, ownerID, submissionID string) 
 	var detail Detail
 	var verdict sql.NullString
 	var score sql.NullBool
+	var passed, total int
 	err := s.pool.QueryRow(ctx, `SELECT s.id::text, s.task_id, s.task_version, s.language,
 		s.status, r.verdict, r.score, s.created_at, s.updated_at,
-		s.source, r.id::text, r.status, r.attempt
+		s.source, r.id::text, r.status, r.attempt, tests.passed, tests.total
 		FROM submissions.submissions AS s
 		JOIN LATERAL (
 			SELECT id, status, verdict, score, attempt FROM submissions.evaluation_runs
 			WHERE submission_id=s.id ORDER BY attempt DESC LIMIT 1
 		) AS r ON true
+		LEFT JOIN LATERAL (
+			SELECT count(*) FILTER (WHERE outcome='passed')::int AS passed,
+				count(*)::int AS total
+			FROM submissions.test_results WHERE run_id=r.id
+		) AS tests ON true
 		WHERE s.owner_id=$1 AND s.id=$2`, ownerID, submissionID).Scan(
 		&detail.ID, &detail.TaskID, &detail.TaskVersion, &detail.Language,
 		&detail.Status, &verdict, &score, &detail.CreatedAt, &detail.UpdatedAt,
-		&detail.Source, &detail.RunID, &detail.RunStatus, &detail.Attempt)
+		&detail.Source, &detail.RunID, &detail.RunStatus, &detail.Attempt, &passed, &total)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Detail{}, ErrSubmissionNotFound
 	}
@@ -109,6 +121,9 @@ func (s *PostgresStore) Find(ctx context.Context, ownerID, submissionID string) 
 	}
 	if score.Valid {
 		detail.Score = &score.Bool
+	}
+	if detail.Status == "completed" {
+		detail.TestSummary = &TestSummary{Passed: passed, Total: total}
 	}
 	return detail, nil
 }

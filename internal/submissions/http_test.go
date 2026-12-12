@@ -59,7 +59,7 @@ func (s *testStore) Find(_ context.Context, ownerID, id string) (Detail, error) 
 	if ownerID != "student-id" || id != "00000000-0000-0000-0000-000000000001" {
 		return Detail{}, ErrSubmissionNotFound
 	}
-	return Detail{Summary: Summary{ID: id, TaskID: "maximum", Status: "completed"}, Source: "print(7)", RunID: "run-1"}, nil
+	return Detail{Summary: Summary{ID: id, TaskID: "maximum", Status: "completed"}, Source: "print(7)", RunID: "run-1", TestSummary: &TestSummary{Passed: 5, Total: 6}}, nil
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -206,7 +206,7 @@ func TestReadSubmissionHTTP(t *testing.T) {
 		t.Fatalf("other id status=%d", got.Code)
 	}
 	detail := send("/api/submissions/00000000-0000-0000-0000-000000000001", true)
-	if detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), `"source":"print(7)"`) || strings.Contains(detail.Body.String(), "testResults") {
+	if detail.Code != http.StatusOK || !strings.Contains(detail.Body.String(), `"source":"print(7)"`) || !strings.Contains(detail.Body.String(), `"testSummary":{"passed":5,"total":6}`) || strings.Contains(detail.Body.String(), "testResults") || strings.Contains(detail.Body.String(), "negative") {
 		t.Fatalf("detail status=%d body=%s", detail.Code, detail.Body.String())
 	}
 }

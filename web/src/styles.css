@@ -92,6 +92,8 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .dialog-header { display: flex; justify-content: space-between; gap: 18px; }
 .close-button { width: 32px; height: 32px; border: 0; background: #f2f4f8; border-radius: 8px; color: #6d7891; font-size: 24px; line-height: 1; }
 .detail-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin: 22px 0 28px; color: #7d899e; font-size: 12px; }
+.detail-tests { display: flex; justify-content: space-between; gap: 12px; margin: -8px 0 22px; padding: 14px 16px; border-radius: 10px; background: #f3f6fc; color: #52627e; font-size: 13px; }
+.detail-tests strong { color: #293753; }
 .detail-source { max-height: 340px; overflow: auto; margin: 0; padding: 19px; border-radius: 10px; background: #17213a; color: #e1e9ff; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.7; }
 .detail-note { margin: 17px 0 0; color: #8793a7; font-size: 12px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
