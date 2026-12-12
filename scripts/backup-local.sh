@@ -9,10 +9,18 @@ case "$1" in
   /*) ;;
   *) echo 'Backup path must be absolute' >&2; exit 2 ;;
 esac
-if [ ! -f compose.dev.yml ]; then
-  echo 'Run this command from the repository root' >&2
+compose_file=${GRADING_COMPOSE_FILE:-compose.dev.yml}
+if [ ! -f "$compose_file" ]; then
+  echo "Compose file not found: $compose_file" >&2
   exit 2
 fi
+compose() {
+  if [ -n "${GRADING_COMPOSE_ENV_FILE:-}" ]; then
+    docker compose --env-file "$GRADING_COMPOSE_ENV_FILE" -f "$compose_file" "$@"
+  else
+    docker compose -f "$compose_file" "$@"
+  fi
+}
 
 target=$1
 if [ -e "$target" ]; then
@@ -27,9 +35,9 @@ temporary=$(mktemp "$parent/.grading-backup.XXXXXXXX")
 trap 'rm -f "$temporary"' EXIT
 trap 'exit 130' INT TERM
 
-docker compose -f compose.dev.yml exec -T postgres \
+compose exec -T postgres \
   pg_dump -U grading -d grading -Fc > "$temporary"
-docker compose -f compose.dev.yml exec -T postgres \
+compose exec -T postgres \
   pg_restore --list - < "$temporary" > /dev/null
 ln "$temporary" "$target"
 echo "Backup created: $target"

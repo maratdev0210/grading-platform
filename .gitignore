@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+!.env.stand.example
 node_modules/
 dist/
 coverage.out
