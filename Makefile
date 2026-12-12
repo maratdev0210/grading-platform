@@ -1,0 +1,41 @@
+.PHONY: help infra-up infra-down migrate seed deps bootstrap dev smoke
+
+COMPOSE := docker compose -f compose.dev.yml
+PYTHON_IMAGE := python@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4cabb655293fca8a5
+
+help:
+	@echo 'make infra-up   Start PostgreSQL and RabbitMQ'
+	@echo 'make bootstrap  First run only: start infra, apply migrations, seed data, install dependencies'
+	@echo 'make dev        Run the four Go processes and Vite in one terminal'
+	@echo 'make smoke      Submit two solutions and check their verdicts'
+	@echo 'make infra-down Stop PostgreSQL and RabbitMQ without deleting data'
+
+infra-up:
+	@test -f .env || { echo 'Create .env from .env.example first' >&2; exit 1; }
+	$(COMPOSE) up -d --wait postgres rabbitmq
+
+infra-down:
+	$(COMPOSE) down
+
+# These SQL files are applied once to a new database. Do not rerun this target.
+migrate:
+	$(COMPOSE) exec -T postgres psql -v ON_ERROR_STOP=1 --single-transaction -U grading -d grading -f - < db/migrations/0001_catalog.sql
+	$(COMPOSE) exec -T postgres psql -v ON_ERROR_STOP=1 --single-transaction -U grading -d grading -f - < db/migrations/0002_submissions.sql
+	$(COMPOSE) exec -T postgres psql -v ON_ERROR_STOP=1 --single-transaction -U grading -d grading -f - < db/migrations/0003_worker_leases.sql
+
+seed:
+	@test -f .env || { echo 'Create .env from .env.example first' >&2; exit 1; }
+	@set -eu; set -a; . ./.env; set +a; go run ./cmd/catalog-seed; go run ./cmd/submissions-seed
+
+deps:
+	docker pull $(PYTHON_IMAGE)
+	npm ci --prefix web
+
+bootstrap: infra-up migrate seed deps
+
+dev:
+	@sh scripts/dev-local.sh
+
+smoke:
+	@test -f .env || { echo 'Create .env from .env.example first' >&2; exit 1; }
+	@set -eu; set -a; . ./.env; set +a; go run ./cmd/smoke
