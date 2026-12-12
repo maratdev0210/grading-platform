@@ -10,6 +10,32 @@ numbers = list(map(int, input().split()))
 # Напишите решение здесь
 `
 
+type EditorState = { source: string; pendingKey: string | null }
+
+function editorStorageKey(user: User, task: Task): string {
+  return `grading-platform:editor:${user.id}:${task.taskId}:${task.version}`
+}
+
+function readEditorState(user: User, task: Task): EditorState {
+  try {
+    const saved = sessionStorage.getItem(editorStorageKey(user, task))
+    if (saved) {
+      const state: unknown = JSON.parse(saved)
+      if (state && typeof state === 'object' && 'source' in state && typeof state.source === 'string') {
+        const pendingKey = 'pendingKey' in state && typeof state.pendingKey === 'string' ? state.pendingKey : null
+        return { source: state.source, pendingKey }
+      }
+    }
+  } catch { /* Storage may be unavailable; the editor remains usable. */ }
+  return { source: starterCode, pendingKey: null }
+}
+
+function saveEditorState(user: User, task: Task, state: EditorState): void {
+  try {
+    sessionStorage.setItem(editorStorageKey(user, task), JSON.stringify(state))
+  } catch { /* Storage may be unavailable; submitting still works in this tab. */ }
+}
+
 const statusNames: Record<string, string> = {
   queued: 'В очереди',
   running: 'Проверяется',
@@ -63,6 +89,13 @@ export function App() {
   const [notice, setNotice] = useState('')
   const pendingRequest = useRef<{ source: string; key: string } | null>(null)
   const sourceBytes = new TextEncoder().encode(source).length
+
+  useEffect(() => {
+    if (!user || !task) return
+    const saved = readEditorState(user, task)
+    setSource(saved.source)
+    pendingRequest.current = saved.pendingKey ? { source: saved.source, key: saved.pendingKey } : null
+  }, [user?.id, task?.taskId, task?.version])
 
   useEffect(() => {
     let active = true
@@ -153,6 +186,8 @@ export function App() {
       setHistory([])
       setSelected(null)
       setNotice('')
+      setSource(starterCode)
+      pendingRequest.current = null
     } catch (error) {
       setNotice(errorText(error, 'Не удалось выйти из аккаунта.'))
     } finally {
@@ -168,16 +203,21 @@ export function App() {
     if (!pendingRequest.current || pendingRequest.current.source !== source) {
       pendingRequest.current = { source, key: crypto.randomUUID() }
     }
+    const submittedKey = pendingRequest.current.key
+    saveEditorState(user, task, { source, pendingKey: submittedKey })
     let accepted: Awaited<ReturnType<typeof submitSolution>>
     try {
-      accepted = await submitSolution(task, source, pendingRequest.current.key)
+      accepted = await submitSolution(task, source, submittedKey)
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) setUser(null)
       setNotice(errorText(error, 'Не удалось отправить решение. Повторная попытка использует тот же ключ.'))
       setBusy(null)
       return
     }
-    pendingRequest.current = null
+    if (pendingRequest.current?.key === submittedKey) {
+      pendingRequest.current = null
+      saveEditorState(user, task, { source, pendingKey: null })
+    }
     setNotice('Решение принято. Результат появится в истории после проверки.')
     setOffset(0)
     try {
@@ -248,7 +288,7 @@ export function App() {
             <div className="panel-heading"><div><div className="section-kicker">ВАШЕ РЕШЕНИЕ</div><h2 id="editor-title">Редактор кода</h2></div><span className="file-name">solution.py</span></div>
             <form className="editor-form" onSubmit={handleSubmit}>
               <label className="sr-only" htmlFor="source-code">Код решения на Python</label>
-              <textarea id="source-code" className="code-editor" spellCheck={false} value={source} onChange={event => { setSource(event.target.value); pendingRequest.current = null }} aria-describedby="source-help" />
+              <textarea id="source-code" className="code-editor" spellCheck={false} value={source} onChange={event => { const nextSource = event.target.value; setSource(nextSource); pendingRequest.current = null; if (user && task) saveEditorState(user, task, { source: nextSource, pendingKey: null }) }} aria-describedby="source-help" />
               <div className="editor-footer"><div id="source-help" className={sourceBytes > 65536 ? 'error-text' : 'muted'}>{sourceBytes.toLocaleString('ru-RU')} / 65 536 байт</div><button className="primary-button" disabled={!user || !task?.acceptingSubmissions || sourceBytes === 0 || sourceBytes > 65536 || busy === 'submit'}>{busy === 'submit' ? 'Отправляем…' : 'Отправить на проверку'} <span aria-hidden="true">↗</span></button></div>
             </form>
           </section>
