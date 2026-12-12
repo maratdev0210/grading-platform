@@ -1,0 +1,65 @@
+# Local container build of the control plane. Layer on compose.dev.yml.
+services:
+  catalog:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.go
+      args:
+        SERVICE: catalog
+    environment:
+      CATALOG_DATABASE_URL: postgres://grading:${POSTGRES_PASSWORD}@postgres:5432/grading?sslmode=disable
+      CATALOG_INTERNAL_TOKEN: ${CATALOG_INTERNAL_TOKEN:?set CATALOG_INTERNAL_TOKEN in .env}
+    ports:
+      - "127.0.0.1:8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  submissions:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.go
+      args:
+        SERVICE: submissions
+    environment:
+      SUBMISSIONS_DATABASE_URL: postgres://grading:${POSTGRES_PASSWORD}@postgres:5432/grading?sslmode=disable
+      CATALOG_URL: http://catalog:8081
+      SUBMISSIONS_INSECURE_COOKIE: "1"
+    ports:
+      - "127.0.0.1:8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      catalog:
+        condition: service_started
+    restart: unless-stopped
+
+  outbox-publisher:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.go
+      args:
+        SERVICE: outbox-publisher
+    environment:
+      SUBMISSIONS_DATABASE_URL: postgres://grading:${POSTGRES_PASSWORD}@postgres:5432/grading?sslmode=disable
+      RABBITMQ_URL: amqp://grading:${RABBITMQ_PASSWORD}@rabbitmq:5672/
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.web
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      catalog:
+        condition: service_started
+      submissions:
+        condition: service_started
+    restart: unless-stopped

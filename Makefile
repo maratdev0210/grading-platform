@@ -1,6 +1,7 @@
-.PHONY: help infra-up infra-down migrate seed deps bootstrap dev smoke loadcheck
+.PHONY: help infra-up infra-down migrate seed deps bootstrap dev smoke loadcheck control-up control-down
 
 COMPOSE := docker compose -f compose.dev.yml
+CONTROL_COMPOSE := docker compose -f compose.dev.yml -f compose.control.yml
 PYTHON_IMAGE := python@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4cabb655293fca8a5
 
 help:
@@ -9,6 +10,8 @@ help:
 	@echo 'make dev        Run the four Go processes and Vite in one terminal'
 	@echo 'make smoke      Submit two solutions and check their verdicts'
 	@echo 'make loadcheck  Measure 30 concurrent submission acknowledgements'
+	@echo 'make control-up Build and run the local containerized control plane'
+	@echo 'make control-down Stop the containerized control plane and infrastructure'
 	@echo 'make infra-down Stop PostgreSQL and RabbitMQ without deleting data'
 
 infra-up:
@@ -44,3 +47,10 @@ smoke:
 loadcheck:
 	@test -f .env || { echo 'Create .env from .env.example first' >&2; exit 1; }
 	@set -eu; set -a; . ./.env; set +a; go run ./cmd/loadcheck
+
+control-up:
+	@test -f .env || { echo 'Create .env from .env.example first' >&2; exit 1; }
+	$(CONTROL_COMPOSE) up -d --build --wait postgres rabbitmq catalog submissions outbox-publisher web
+
+control-down:
+	$(CONTROL_COMPOSE) down
