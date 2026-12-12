@@ -14,6 +14,11 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/api/tasks/maximum/versions/1"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
     restart: unless-stopped
 
   submissions:
@@ -32,7 +37,12 @@ services:
       postgres:
         condition: service_healthy
       catalog:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/healthz"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
     restart: unless-stopped
 
   outbox-publisher:
@@ -59,7 +69,12 @@ services:
       - "127.0.0.1:5173:80"
     depends_on:
       catalog:
-        condition: service_started
+        condition: service_healthy
       submissions:
-        condition: service_started
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
     restart: unless-stopped

@@ -42,6 +42,15 @@ func main() {
 		log.Fatal(err)
 	}
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		checkCtx, stop := context.WithTimeout(r.Context(), time.Second)
+		defer stop()
+		if err := pool.Ping(checkCtx); err != nil {
+			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
 	mux.Handle("/api/session", sessionHandler)
 	submissionHandler := submissions.NewHandler(authStore, submissions.NewPostgresStore(pool), catalog, secure)
 	mux.Handle("/api/submissions", submissionHandler)
