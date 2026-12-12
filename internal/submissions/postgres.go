@@ -43,15 +43,50 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}
 }
 
+// Lookup returns an already accepted request before the current task state is checked.
+func (s *PostgresStore) Lookup(ctx context.Context, ownerID string, request CreateRequest, key string) (Accepted, bool, error) {
+	if err := ValidateCreateRequest(ownerID, request, key); err != nil {
+		return Accepted{}, false, err
+	}
+	digest, err := hashRequest(request)
+	if err != nil {
+		return Accepted{}, false, err
+	}
+	var accepted Accepted
+	var previous []byte
+	err = s.pool.QueryRow(ctx, `SELECT s.id::text, r.id::text, s.status, s.request_hash
+		FROM submissions.submissions AS s
+		JOIN submissions.evaluation_runs AS r ON r.submission_id=s.id AND r.attempt=1
+		WHERE s.owner_id=$1 AND s.idempotency_key=$2`, ownerID, key).Scan(
+		&accepted.ID, &accepted.RunID, &accepted.Status, &previous)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Accepted{}, false, nil
+	}
+	if err != nil {
+		return Accepted{}, false, fmt.Errorf("look up submission key: %w", err)
+	}
+	if !bytes.Equal(previous, digest[:]) {
+		return Accepted{}, false, ErrIdempotencyConflict
+	}
+	return accepted, true, nil
+}
+
+func hashRequest(request CreateRequest) ([32]byte, error) {
+	encoded, err := json.Marshal(request)
+	if err != nil {
+		return [32]byte{}, fmt.Errorf("encode submission request: %w", err)
+	}
+	return sha256.Sum256(encoded), nil
+}
+
 func (s *PostgresStore) Create(ctx context.Context, ownerID string, request CreateRequest, key string) (Accepted, error) {
 	if err := ValidateCreateRequest(ownerID, request, key); err != nil {
 		return Accepted{}, err
 	}
-	encoded, err := json.Marshal(request)
+	digest, err := hashRequest(request)
 	if err != nil {
-		return Accepted{}, fmt.Errorf("encode submission request: %w", err)
+		return Accepted{}, err
 	}
-	digest := sha256.Sum256(encoded)
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Accepted{}, fmt.Errorf("begin submission: %w", err)

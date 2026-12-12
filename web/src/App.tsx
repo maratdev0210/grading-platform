@@ -57,7 +57,9 @@ function errorText(error: unknown, fallback: string): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return 'Сессия истекла или данные для входа неверны.'
     if (error.status === 404) return 'Запись не найдена.'
-    if (error.status === 409) return 'Этот ключ отправки уже использован для другого решения.'
+    if (error.status === 409 && error.code === 'task_closed') return 'Приём решений для этой версии закрыт. Перечитайте условие задачи.'
+    if (error.status === 409 && error.code === 'idempotency_conflict') return 'Этот ключ отправки уже использован для другого решения.'
+    if (error.status === 409) return 'Задача сейчас не принимает это решение. Проверьте условие и повторите попытку.'
     if (error.status === 503) return 'Сервис временно недоступен. Повторите попытку.'
   }
   return fallback
@@ -210,6 +212,11 @@ export function App() {
       accepted = await submitSolution(task, source, submittedKey)
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) setUser(null)
+      if (error instanceof ApiError && error.code === 'task_closed') {
+        void getTask().then(value => { setTask(value); setTaskError('') }).catch(refreshError => {
+          setTaskError(errorText(refreshError, 'Не удалось обновить условие задачи.'))
+        })
+      }
       setNotice(errorText(error, 'Не удалось отправить решение. Повторная попытка использует тот же ключ.'))
       setBusy(null)
       return

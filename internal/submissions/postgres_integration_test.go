@@ -73,6 +73,13 @@ func TestPostgresCreateIsAtomicAndIdempotent(t *testing.T) {
 	if err != nil || repeated.Created || repeated.ID != first.ID || repeated.RunID != first.RunID {
 		t.Fatalf("repeated create: %+v, %v", repeated, err)
 	}
+	lookedUp, found, err := store.Lookup(ctx, user.ID, request, "key-1")
+	if err != nil || !found || lookedUp.ID != first.ID || lookedUp.RunID != first.RunID {
+		t.Fatalf("look up accepted request: %+v, found=%v, error=%v", lookedUp, found, err)
+	}
+	if _, found, err := store.Lookup(ctx, user.ID, request, "unused-key"); err != nil || found {
+		t.Fatalf("look up unused key: found=%v, error=%v", found, err)
+	}
 	var wait sync.WaitGroup
 	results := make(chan Accepted, 8)
 	errorsSeen := make(chan error, 8)
@@ -100,6 +107,9 @@ func TestPostgresCreateIsAtomicAndIdempotent(t *testing.T) {
 	}
 	changed := request
 	changed.Source = "print(42)\n"
+	if _, _, err := store.Lookup(ctx, user.ID, changed, "key-1"); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("expected lookup conflict, got %v", err)
+	}
 	if _, err := store.Create(ctx, user.ID, changed, "key-1"); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("expected idempotency conflict, got %v", err)
 	}

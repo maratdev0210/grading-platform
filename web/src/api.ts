@@ -33,14 +33,14 @@ type History = { items: Submission[]; limit: number; offset: number }
 type Accepted = { id: string; runId: string; status: string }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(public status: number, message: string, public code: string | null = null) {
     super(message)
   }
 }
 
 async function readJSON<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    throw new ApiError(response.status, (await response.text()).trim())
+    throw new ApiError(response.status, (await response.text()).trim(), response.headers.get('X-Error-Code'))
   }
   return response.json() as Promise<T>
 }

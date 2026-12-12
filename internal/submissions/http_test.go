@@ -38,6 +38,16 @@ type testStore struct {
 	key     string
 }
 
+func (s *testStore) Lookup(_ context.Context, _ string, request CreateRequest, key string) (Accepted, bool, error) {
+	if s.key != key {
+		return Accepted{}, false, nil
+	}
+	if s.request != request {
+		return Accepted{}, false, ErrIdempotencyConflict
+	}
+	return Accepted{ID: "submission-1", RunID: "run-1", Status: "queued"}, true, nil
+}
+
 func (s *testStore) List(_ context.Context, ownerID string, limit, offset int) ([]Summary, error) {
 	if ownerID != "student-id" || limit != 2 || offset != 1 {
 		return nil, errors.New("unexpected list arguments")
@@ -110,8 +120,8 @@ func TestCreateSubmissionHTTP(t *testing.T) {
 	}
 	catalogStore.err = nil
 	catalogStore.task.AcceptingSubmissions = false
-	if got := send(body, "key-1", true); got.Code != http.StatusConflict {
-		t.Fatalf("closed task status=%d", got.Code)
+	if got := send(body, "key-1", true); got.Code != http.StatusConflict || got.Header().Get("X-Error-Code") != "task_closed" {
+		t.Fatalf("closed task status=%d code=%q", got.Code, got.Header().Get("X-Error-Code"))
 	}
 	catalogStore.task.AcceptingSubmissions = true
 	created := send(body, "key-1", true)
@@ -128,9 +138,16 @@ func TestCreateSubmissionHTTP(t *testing.T) {
 	if got := send(body, "key-1", true); got.Code != http.StatusOK || got.Body.String() != created.Body.String() || got.Header().Get("Location") != created.Header().Get("Location") {
 		t.Fatalf("repeat status=%d body=%s", got.Code, got.Body.String())
 	}
+	catalogStore.task.AcceptingSubmissions = false
+	if got := send(body, "key-1", true); got.Code != http.StatusOK || got.Body.String() != created.Body.String() {
+		t.Fatalf("repeat after closure status=%d body=%s", got.Code, got.Body.String())
+	}
+	if got := send(body, "key-2", true); got.Code != http.StatusConflict || got.Header().Get("X-Error-Code") != "task_closed" {
+		t.Fatalf("new request after closure status=%d code=%q", got.Code, got.Header().Get("X-Error-Code"))
+	}
 	changed := `{"taskId":"maximum","taskVersion":1,"language":"python","source":"print(8)\n"}`
-	if got := send(changed, "key-1", true); got.Code != http.StatusConflict {
-		t.Fatalf("changed source status=%d", got.Code)
+	if got := send(changed, "key-1", true); got.Code != http.StatusConflict || got.Header().Get("X-Error-Code") != "idempotency_conflict" {
+		t.Fatalf("changed source status=%d code=%q", got.Code, got.Header().Get("X-Error-Code"))
 	}
 }
 

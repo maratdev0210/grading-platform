@@ -14,6 +14,7 @@ import (
 
 type Store interface {
 	Create(context.Context, string, CreateRequest, string) (Accepted, error)
+	Lookup(context.Context, string, CreateRequest, string) (Accepted, bool, error)
 	List(context.Context, string, int, int) ([]Summary, error)
 	Find(context.Context, string, string) (Detail, error)
 }
@@ -75,6 +76,20 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid submission request", http.StatusBadRequest)
 		return
 	}
+	previous, found, err := h.store.Lookup(r.Context(), user.ID, request, key)
+	if errors.Is(err, ErrIdempotencyConflict) {
+		w.Header().Set("X-Error-Code", "idempotency_conflict")
+		http.Error(w, "idempotency key already used", http.StatusConflict)
+		return
+	}
+	if err != nil {
+		http.Error(w, "submission unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if found {
+		writeAccepted(w, previous)
+		return
+	}
 	task, err := h.catalog.FindVersion(r.Context(), request.TaskID, request.TaskVersion)
 	if errors.Is(err, ErrTaskNotFound) {
 		http.Error(w, "task version not found", http.StatusNotFound)
@@ -84,12 +99,19 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "catalog unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	if !task.AcceptingSubmissions || task.Language != request.Language {
+	if !task.AcceptingSubmissions {
+		w.Header().Set("X-Error-Code", "task_closed")
+		http.Error(w, "task version is closed", http.StatusConflict)
+		return
+	}
+	if task.Language != request.Language {
+		w.Header().Set("X-Error-Code", "language_not_supported")
 		http.Error(w, "task does not accept this language", http.StatusConflict)
 		return
 	}
 	accepted, err := h.store.Create(r.Context(), user.ID, request, key)
 	if errors.Is(err, ErrIdempotencyConflict) {
+		w.Header().Set("X-Error-Code", "idempotency_conflict")
 		http.Error(w, "idempotency key already used", http.StatusConflict)
 		return
 	}
@@ -101,6 +123,10 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "submission unavailable", http.StatusServiceUnavailable)
 		return
 	}
+	writeAccepted(w, accepted)
+}
+
+func writeAccepted(w http.ResponseWriter, accepted Accepted) {
 	status := http.StatusOK
 	if accepted.Created {
 		status = http.StatusAccepted
