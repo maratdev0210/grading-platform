@@ -1,4 +1,4 @@
-.PHONY: help infra-up infra-down migrate seed deps bootstrap dev smoke loadcheck control-up control-down
+.PHONY: help infra-up infra-down migrate roles seed deps bootstrap dev smoke loadcheck control-up control-down
 
 COMPOSE := docker compose -f compose.dev.yml
 CONTROL_COMPOSE := docker compose -f compose.dev.yml -f compose.control.yml
@@ -6,7 +6,8 @@ PYTHON_IMAGE := python@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4ca
 
 help:
 	@echo 'make infra-up   Start PostgreSQL and RabbitMQ'
-	@echo 'make bootstrap  First run only: start infra, apply migrations, seed data, install dependencies'
+	@echo 'make bootstrap  First run only: start infra, migrate, set up roles, seed data and dependencies'
+	@echo 'make roles      Create or update restricted PostgreSQL service roles'
 	@echo 'make dev        Run the four Go processes and Vite in one terminal'
 	@echo 'make smoke      Submit two solutions and check their verdicts'
 	@echo 'make loadcheck  Measure 30 concurrent submission acknowledgements'
@@ -29,13 +30,17 @@ migrate:
 
 seed:
 	@test -f .env || { echo 'Create .env from .env.example first' >&2; exit 1; }
-	@set -eu; set -a; . ./.env; set +a; go run ./cmd/catalog-seed; go run ./cmd/submissions-seed
+	@set -eu; set -a; . ./.env; set +a; CATALOG_DATABASE_URL="$$ADMIN_DATABASE_URL" go run ./cmd/catalog-seed; SUBMISSIONS_DATABASE_URL="$$ADMIN_DATABASE_URL" go run ./cmd/submissions-seed
+
+roles:
+	@test -f .env || { echo 'Create .env from .env.example first' >&2; exit 1; }
+	@set -eu; set -a; . ./.env; set +a; go run ./cmd/db-roles
 
 deps:
 	docker pull $(PYTHON_IMAGE)
 	npm ci --prefix web
 
-bootstrap: infra-up migrate seed deps
+bootstrap: infra-up migrate roles seed deps
 
 dev:
 	@sh scripts/dev-local.sh

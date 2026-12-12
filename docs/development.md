@@ -6,21 +6,21 @@
    - `docker compose -f compose.dev.yml exec -T postgres psql -v ON_ERROR_STOP=1 --single-transaction -U grading -d grading -f - < db/migrations/0001_catalog.sql`
    - `docker compose -f compose.dev.yml exec -T postgres psql -v ON_ERROR_STOP=1 --single-transaction -U grading -d grading -f - < db/migrations/0002_submissions.sql`
    - `docker compose -f compose.dev.yml exec -T postgres psql -v ON_ERROR_STOP=1 --single-transaction -U grading -d grading -f - < db/migrations/0003_worker_leases.sql`
-4. Задайте `CATALOG_DATABASE_URL` с тем же паролем и портом, например `postgres://grading:your-password@127.0.0.1:5433/grading?sslmode=disable`.
-5. Импортируйте задачу: `go run ./cmd/catalog-seed`. По умолчанию используется `fixtures/tasks/max-v1.json`; другой JSON- или YAML-файл можно указать через `TASK_SEED_FILE=/absolute/path/task.yaml`. Повторный запуск с тем же файлом безопасен; изменение файла без увеличения версии отклоняется.
+4. Задайте отдельные пароли `CATALOG_DB_PASSWORD` и `SUBMISSIONS_DB_PASSWORD`, затем выполните `make roles`. Команда создаёт ограниченные роли после миграций. `ADMIN_DATABASE_URL` использует администратора `grading` для импорта и тестов; `CATALOG_DATABASE_URL` — роль `grading_catalog` для чтения задач.
+5. Импортируйте задачу: `make seed` (также создаёт учебные учётные записи). По умолчанию используется `fixtures/tasks/max-v1.json`; другой JSON- или YAML-файл можно указать через `TASK_SEED_FILE=/absolute/path/task.yaml`. Повторный запуск с тем же файлом безопасен; изменение файла без увеличения версии отклоняется.
 6. Запустите каталог: `go run ./cmd/catalog`. Откройте `http://127.0.0.1:8081/api/tasks/maximum/versions/1`.
 
-Каталог выдаёт worker полный пакет тестов через `GET /internal/tasks/{taskId}/versions/{version}`. Маршрут включается только при заданном `CATALOG_INTERNAL_TOKEN` длиной не менее 32 байт и требует заголовок `Authorization: Bearer <token>`. Пакет содержит все тесты, лимиты и SHA-256 неизменяемых данных проверки; состояние приёма новых решений на этот хеш не влияет. Один и тот же токен передавайте каталогу и worker через окружение, не публикуйте его. Проверка на локальной базе после импорта задачи: `CATALOG_TEST_DATABASE_URL="$CATALOG_DATABASE_URL" go test ./internal/catalog -run TestPostgresInternalAndPublicTaskViews -count=1`.
+Каталог выдаёт worker полный пакет тестов через `GET /internal/tasks/{taskId}/versions/{version}`. Маршрут включается только при заданном `CATALOG_INTERNAL_TOKEN` длиной не менее 32 байт и требует заголовок `Authorization: Bearer <token>`. Пакет содержит все тесты, лимиты и SHA-256 неизменяемых данных проверки; состояние приёма новых решений на этот хеш не влияет. Один и тот же токен передавайте каталогу и worker через окружение, не публикуйте его. Проверка на локальной базе после импорта задачи: `CATALOG_TEST_DATABASE_URL="$ADMIN_DATABASE_URL" go test ./internal/catalog -run TestPostgresInternalAndPublicTaskViews -count=1`.
 
-Файл `.env` не добавляется в репозиторий. Приведённый порт доступен только на локальном интерфейсе. Эти настройки предназначены для разработки; отдельные учётные записи сервисов и закрытая сеть появятся в конфигурации стенда.
+Файл `.env` не добавляется в репозиторий. Приведённый порт доступен только на локальном интерфейсе. Работающие сервисы используют разные роли PostgreSQL; служебная сеть стенда будет оформлена отдельно.
 
 ## Проверка хранения сессий
 
-После миграции `0002_submissions.sql` выполните `SUBMISSIONS_TEST_DATABASE_URL="$CATALOG_DATABASE_URL" go test ./internal/auth -run TestPostgresSessionLifecycle -count=1`. Тест создаёт временного пользователя и удаляет его после проверки.
+После миграции `0002_submissions.sql` выполните `SUBMISSIONS_TEST_DATABASE_URL="$ADMIN_DATABASE_URL" go test ./internal/auth -run TestPostgresSessionLifecycle -count=1`. Тест создаёт временного пользователя и удаляет его после проверки.
 
 ## Учебные учётные записи и вход
 
-В локальном окружении задайте `SUBMISSIONS_DATABASE_URL` равным адресу базы из `CATALOG_DATABASE_URL`, а также два разных пароля не короче 12 байт в `STUDENT1_PASSWORD` и `STUDENT2_PASSWORD`. Затем выполните `go run ./cmd/submissions-seed`. Команда создаёт `student1` и `student2`; повторный запуск не меняет существующие пароли.
+В локальном окружении `SUBMISSIONS_DATABASE_URL` должен использовать роль `grading_submissions`, а `STUDENT1_PASSWORD` и `STUDENT2_PASSWORD` должны содержать разные пароли не короче 12 байт. `make seed` создаёт `student1` и `student2` через административное подключение; повторный запуск не меняет существующие пароли.
 
 Для локального HTTP запустите `SUBMISSIONS_INSECURE_COOKIE=1 go run ./cmd/submissions`. Сервис слушает порт 8082. `POST /api/session` принимает JSON с `username` и `password`, `GET /api/session` проверяет сессию, `DELETE /api/session` завершает её. Режим `SUBMISSIONS_INSECURE_COOKIE=1` допустим только локально; при HTTPS cookie всегда должен быть Secure.
 
@@ -28,11 +28,11 @@
 
 `GET /api/submissions` возвращает историю текущего пользователя. Параметры `limit` (1–100, по умолчанию 20) и `offset` (от 0) задают страницу. `GET /api/submissions/{id}` возвращает исходный код и общий результат указанного решения только его владельцу; для чужого или неизвестного идентификатора сервис отвечает `404`. После завершения проверки ответ также содержит `testSummary` с числом пройденных и учтённых тестов. Идентификаторы, входные данные, эталоны и полный вывод скрытых тестов в ответ не включаются; при техническом сбое сводка отсутствует.
 
-Полный тест HTTP-входа с реальной базой: `SUBMISSIONS_TEST_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" go test ./internal/auth -run TestPostgresHTTPLoginAndLogout -count=1`.
+Полный тест HTTP-входа с реальной базой: `SUBMISSIONS_TEST_DATABASE_URL="$ADMIN_DATABASE_URL" go test ./internal/auth -run TestPostgresHTTPLoginAndLogout -count=1`.
 
 ## Проверка приёма решений
 
-После миграции `0002_submissions.sql` выполните `SUBMISSIONS_TEST_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" go test ./internal/submissions -run TestPostgresCreateIsAtomicAndIdempotent -count=1`. Тест проверяет создание решения, запуска проверки и события в одной транзакции, повторные запросы с тем же ключом и конфликт при изменении исходного кода. Тестовые записи удаляются после выполнения.
+После миграции `0002_submissions.sql` выполните `SUBMISSIONS_TEST_DATABASE_URL="$ADMIN_DATABASE_URL" go test ./internal/submissions -run TestPostgresCreateIsAtomicAndIdempotent -count=1`. Тест проверяет создание решения, запуска проверки и события в одной транзакции, повторные запросы с тем же ключом и конфликт при изменении исходного кода. Тестовые записи удаляются после выполнения.
 
 ## Очередь проверки
 
@@ -40,7 +40,7 @@
 
 Задайте `RABBITMQ_URL`, например `amqp://grading:grading-local-dev@127.0.0.1:5673/`, и запустите `go run ./cmd/outbox-publisher` с ранее заданным `SUBMISSIONS_DATABASE_URL`. Процесс переносит события из таблицы outbox в долговечную очередь `grading.evaluate` и отмечает их доставленными только после подтверждения RabbitMQ. При ошибке событие остаётся доступным для повторной отправки. Пока worker не запущен, сообщения останутся в очереди.
 
-Для интеграционных проверок используйте `SUBMISSIONS_TEST_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" go test ./internal/outbox -run TestPostgresOutboxRetriesAfterPublishFailure -count=1` и `RABBITMQ_TEST_URL="$RABBITMQ_URL" go test ./internal/outbox -run TestRabbitPublisherConfirmsPersistentMessage -count=1`. Второй тест создаёт отдельную временную очередь и удаляет её после проверки.
+Для интеграционных проверок используйте `SUBMISSIONS_TEST_DATABASE_URL="$ADMIN_DATABASE_URL" go test ./internal/outbox -run TestPostgresOutboxRetriesAfterPublishFailure -count=1` и `RABBITMQ_TEST_URL="$RABBITMQ_URL" go test ./internal/outbox -run TestRabbitPublisherConfirmsPersistentMessage -count=1`. Второй тест создаёт отдельную временную очередь и удаляет её после проверки.
 
 ## Изолированный запуск Python
 
@@ -50,7 +50,7 @@ Runner использует закреплённый digest образа Python 
 
 ## Состояние проверки worker
 
-Миграция `0003_worker_leases.sql` добавляет временный захват запуска проверки. Worker может атомарно забрать запуск, продлить срок захвата, вернуть его в очередь при временной ошибке и сохранить общий вердикт с результатами тестов одной транзакцией. Повторно доставленное сообщение не создаёт вторую проверку, а старый worker не может записать результат после перезахвата. Локальная интеграционная проверка: `WORKER_TEST_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" go test ./internal/worker -run TestPostgresRunLeaseAndCompletion -count=1 -v`.
+Миграция `0003_worker_leases.sql` добавляет временный захват запуска проверки. Worker может атомарно забрать запуск, продлить срок захвата, вернуть его в очередь при временной ошибке и сохранить общий вердикт с результатами тестов одной транзакцией. Повторно доставленное сообщение не создаёт вторую проверку, а старый worker не может записать результат после перезахвата. Локальная интеграционная проверка: `WORKER_TEST_DATABASE_URL="$ADMIN_DATABASE_URL" go test ./internal/worker -run TestPostgresRunLeaseAndCompletion -count=1 -v`.
 
 Если пакет тестов отсутствует, повреждён или не соответствует версии отправки, worker завершает запуск со статусом `technical_error` и пустой оценкой (`score: null`). Это означает сбой инфраструктуры, а не неправильное решение студента. Ошибки доступа к каталогу или Docker продолжают повторяться, чтобы временная недоступность не превращалась в оценку программы.
 
@@ -58,7 +58,7 @@ Runner использует закреплённый digest образа Python 
 
 Запустите каталог с `CATALOG_INTERNAL_TOKEN`, затем PostgreSQL и RabbitMQ. Для worker задайте `SUBMISSIONS_DATABASE_URL`, `RABBITMQ_URL`, `CATALOG_URL=http://127.0.0.1:8081` и тот же `CATALOG_INTERNAL_TOKEN`, после чего выполните `go run ./cmd/worker`. Отдельно запустите `go run ./cmd/outbox-publisher` с его переменными окружения. Worker получает сообщение из `grading.evaluate`, проверяет полный пакет тестов и его хеш, запускает Python в Docker, сохраняет итог и только затем подтверждает сообщение. При временной ошибке он удерживает сообщение и повторяет попытку; после сбоя процесса RabbitMQ доставит его снова.
 
-Сквозная локальная проверка: `WORKER_E2E_DATABASE_URL="$SUBMISSIONS_DATABASE_URL" WORKER_E2E_RABBITMQ_URL="$RABBITMQ_URL" RUNNER_TEST_DOCKER=1 go test ./internal/worker -run TestWorkerEndToEnd -count=1 -v`. Она использует отдельного временного пользователя и допускает запуск только при пустой очереди и отсутствии чужих ожидающих событий outbox.
+Сквозная локальная проверка: `WORKER_E2E_DATABASE_URL="$ADMIN_DATABASE_URL" WORKER_E2E_RABBITMQ_URL="$RABBITMQ_URL" RUNNER_TEST_DOCKER=1 go test ./internal/worker -run TestWorkerEndToEnd -count=1 -v`. Она использует отдельного временного пользователя и допускает запуск только при пустой очереди и отсутствии чужих ожидающих событий outbox.
 
 ## Веб-интерфейс
 
@@ -72,7 +72,9 @@ Runner использует закреплённый digest образа Python 
 
 ## Короткие команды для локального запуска
 
-Создайте `.env` из `.env.example`, замените все пароли и служебный токен, а в URL базы и RabbitMQ укажите те же пароли. При смене `POSTGRES_PORT` обновите и URL базы. Для первого запуска на новой базе выполните `make bootstrap`: команда поднимет PostgreSQL и RabbitMQ, применит три миграции, импортирует задачу, создаст учебные учётные записи, загрузит образ Python и установит зависимости веб-клиента. **Не запускайте `make bootstrap` повторно на уже мигрированной базе**: SQL-миграции рассчитаны на однократное применение.
+Создайте `.env` из `.env.example`, замените все пароли и служебный токен, а в URL базы и RabbitMQ укажите соответствующие пароли. При смене `POSTGRES_PORT` обновите все URL базы. Для первого запуска на новой базе выполните `make bootstrap`: команда поднимет PostgreSQL и RabbitMQ, применит три миграции, создаст отдельные роли сервисов, импортирует задачу, создаст учебные учётные записи, загрузит образ Python и установит зависимости веб-клиента. **Не запускайте `make bootstrap` повторно на уже мигрированной базе**: SQL-миграции рассчитаны на однократное применение.
+
+Для уже созданной базы добавьте в существующий `.env` значения `ADMIN_DATABASE_URL`, `CATALOG_DB_PASSWORD`, `SUBMISSIONS_DB_PASSWORD` и два URL с пользователями `grading_catalog` и `grading_submissions` по образцу `.env.example`. Затем выполните `make roles` и перезапустите сервисы. Команда повторяемая: она обновляет пароли и проверяет, что каталог не может писать в свою схему или читать схему отправок, а сервис отправок не имеет доступа к схеме каталога. Тесты, которые создают и удаляют данные, используют административный URL.
 
 После первичной подготовки используйте `make infra-up`, затем `make dev`. Последняя команда собирает четыре Go-процесса во временной директории, запускает их вместе с Vite и останавливает по Ctrl+C. В другом терминале можно выполнить `make smoke`. `make infra-down` остановит PostgreSQL и RabbitMQ, сохранив их данные. Если меняется пароль существующей учебной учётной записи в `.env`, повторный `make seed` не обновит пароль в базе.
 
