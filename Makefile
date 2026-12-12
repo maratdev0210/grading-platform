@@ -1,4 +1,4 @@
-.PHONY: help infra-up infra-down migrate seed deps bootstrap dev smoke
+.PHONY: help infra-up infra-down migrate seed deps bootstrap dev smoke loadcheck
 
 COMPOSE := docker compose -f compose.dev.yml
 PYTHON_IMAGE := python@sha256:758d04216452bb905dc25d2c34792b88c111eb4306b754a4cabb655293fca8a5
@@ -8,6 +8,7 @@ help:
 	@echo 'make bootstrap  First run only: start infra, apply migrations, seed data, install dependencies'
 	@echo 'make dev        Run the four Go processes and Vite in one terminal'
 	@echo 'make smoke      Submit two solutions and check their verdicts'
+	@echo 'make loadcheck  Measure 30 concurrent submission acknowledgements'
 	@echo 'make infra-down Stop PostgreSQL and RabbitMQ without deleting data'
 
 infra-up:
@@ -39,3 +40,7 @@ dev:
 smoke:
 	@test -f .env || { echo 'Create .env from .env.example first' >&2; exit 1; }
 	@set -eu; set -a; . ./.env; set +a; go run ./cmd/smoke
+
+loadcheck:
+	@test -f .env || { echo 'Create .env from .env.example first' >&2; exit 1; }
+	@set -eu; set -a; . ./.env; set +a; go run ./cmd/loadcheck
