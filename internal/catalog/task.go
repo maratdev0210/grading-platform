@@ -1,11 +1,14 @@
 package catalog
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -15,40 +18,56 @@ const (
 
 // TaskVersion is the immutable input used to publish one version of a task.
 type TaskVersion struct {
-	TaskID               string     `json:"taskId"`
-	Version              int        `json:"version"`
-	Title                string     `json:"title"`
-	Statement            string     `json:"statement"`
-	Language             string     `json:"language"`
-	CompareMode          string     `json:"compareMode"`
-	AcceptingSubmissions bool       `json:"acceptingSubmissions"`
-	Limits               Limits     `json:"limits"`
-	Tests                []TestCase `json:"tests"`
+	TaskID               string     `json:"taskId" yaml:"taskId"`
+	Version              int        `json:"version" yaml:"version"`
+	Title                string     `json:"title" yaml:"title"`
+	Statement            string     `json:"statement" yaml:"statement"`
+	Language             string     `json:"language" yaml:"language"`
+	CompareMode          string     `json:"compareMode" yaml:"compareMode"`
+	AcceptingSubmissions bool       `json:"acceptingSubmissions" yaml:"acceptingSubmissions"`
+	Limits               Limits     `json:"limits" yaml:"limits"`
+	Tests                []TestCase `json:"tests" yaml:"tests"`
 }
 
 type Limits struct {
-	WallTimeMS  int `json:"wallTimeMs"`
-	MemoryMiB   int `json:"memoryMiB"`
-	OutputBytes int `json:"outputBytes"`
+	WallTimeMS  int `json:"wallTimeMs" yaml:"wallTimeMs"`
+	MemoryMiB   int `json:"memoryMiB" yaml:"memoryMiB"`
+	OutputBytes int `json:"outputBytes" yaml:"outputBytes"`
 }
 
 type TestCase struct {
-	ID             string `json:"id"`
-	Input          string `json:"input"`
-	ExpectedOutput string `json:"expectedOutput"`
-	Required       bool   `json:"required"`
-	Visible        bool   `json:"visible"`
+	ID             string `json:"id" yaml:"id"`
+	Input          string `json:"input" yaml:"input"`
+	ExpectedOutput string `json:"expectedOutput" yaml:"expectedOutput"`
+	Required       bool   `json:"required" yaml:"required"`
+	Visible        bool   `json:"visible" yaml:"visible"`
 }
 
 func DecodeTaskVersion(r io.Reader) (TaskVersion, error) {
-	var task TaskVersion
-	decoder := json.NewDecoder(r)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&task); err != nil {
-		return TaskVersion{}, fmt.Errorf("decode task version: %w", err)
+	source, err := io.ReadAll(r)
+	if err != nil {
+		return TaskVersion{}, fmt.Errorf("read task version: %w", err)
 	}
-	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return TaskVersion{}, errors.New("task version must contain one JSON object")
+	source = bytes.TrimSpace(source)
+	var task TaskVersion
+	if len(source) > 0 && (source[0] == '{' || source[0] == '[') {
+		decoder := json.NewDecoder(bytes.NewReader(source))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&task); err != nil {
+			return TaskVersion{}, fmt.Errorf("decode JSON task version: %w", err)
+		}
+		if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+			return TaskVersion{}, errors.New("task version must contain one JSON object")
+		}
+	} else {
+		decoder := yaml.NewDecoder(bytes.NewReader(source))
+		decoder.KnownFields(true)
+		if err := decoder.Decode(&task); err != nil {
+			return TaskVersion{}, fmt.Errorf("decode YAML task version: %w", err)
+		}
+		if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+			return TaskVersion{}, errors.New("task version must contain one YAML document")
+		}
 	}
 	if err := task.Validate(); err != nil {
 		return TaskVersion{}, err

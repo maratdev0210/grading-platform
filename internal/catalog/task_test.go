@@ -52,3 +52,37 @@ func TestDecodeTaskVersionRejectsUnknownFields(t *testing.T) {
 		t.Fatal("unknown field was accepted")
 	}
 }
+
+func TestDecodeYAMLTaskVersion(t *testing.T) {
+	input := `taskId: maximum
+version: 2
+title: Maximum
+statement: Find the maximum
+language: python
+compareMode: tokens
+acceptingSubmissions: true
+limits:
+  wallTimeMs: 1000
+  memoryMiB: 128
+  outputBytes: 65536
+tests:
+  - id: sample
+    input: "1\n7\n"
+    expectedOutput: "7\n"
+    required: true
+    visible: true
+`
+	task, err := DecodeTaskVersion(strings.NewReader(input))
+	if err != nil || task.TaskID != "maximum" || task.Version != 2 || len(task.Tests) != 1 || task.Tests[0].Input != "1\n7\n" {
+		t.Fatalf("YAML task: %+v, error=%v", task, err)
+	}
+	for _, invalid := range []string{
+		strings.Replace(input, "required: true", "required: false", 1),
+		strings.Replace(input, "visible: true", "unexpected: true", 1),
+		input + "---\ntaskId: another\n",
+	} {
+		if _, err := DecodeTaskVersion(strings.NewReader(invalid)); err == nil {
+			t.Fatalf("invalid YAML task accepted: %q", invalid)
+		}
+	}
+}

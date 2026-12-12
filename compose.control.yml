@@ -3,7 +3,7 @@ services:
   catalog:
     build:
       context: .
-      dockerfile: deploy/Dockerfile.go
+      dockerfile: deploy/Dockerfile.service
       args:
         SERVICE: catalog
     environment:
@@ -24,7 +24,7 @@ services:
   submissions:
     build:
       context: .
-      dockerfile: deploy/Dockerfile.go
+      dockerfile: deploy/Dockerfile.service
       args:
         SERVICE: submissions
     environment:
@@ -48,7 +48,7 @@ services:
   outbox-publisher:
     build:
       context: .
-      dockerfile: deploy/Dockerfile.go
+      dockerfile: deploy/Dockerfile.service
       args:
         SERVICE: outbox-publisher
     environment:

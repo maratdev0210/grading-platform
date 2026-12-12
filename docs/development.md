@@ -7,7 +7,7 @@
    - `docker compose -f compose.dev.yml exec -T postgres psql -v ON_ERROR_STOP=1 --single-transaction -U grading -d grading -f - < db/migrations/0002_submissions.sql`
    - `docker compose -f compose.dev.yml exec -T postgres psql -v ON_ERROR_STOP=1 --single-transaction -U grading -d grading -f - < db/migrations/0003_worker_leases.sql`
 4. Задайте `CATALOG_DATABASE_URL` с тем же паролем и портом, например `postgres://grading:your-password@127.0.0.1:5433/grading?sslmode=disable`.
-5. Импортируйте задачу: `go run ./cmd/catalog-seed`. Повторный запуск с тем же файлом безопасен; изменение файла без увеличения версии отклоняется.
+5. Импортируйте задачу: `go run ./cmd/catalog-seed`. По умолчанию используется `fixtures/tasks/max-v1.json`; другой JSON- или YAML-файл можно указать через `TASK_SEED_FILE=/absolute/path/task.yaml`. Повторный запуск с тем же файлом безопасен; изменение файла без увеличения версии отклоняется.
 6. Запустите каталог: `go run ./cmd/catalog`. Откройте `http://127.0.0.1:8081/api/tasks/maximum/versions/1`.
 
 Каталог выдаёт worker полный пакет тестов через `GET /internal/tasks/{taskId}/versions/{version}`. Маршрут включается только при заданном `CATALOG_INTERNAL_TOKEN` длиной не менее 32 байт и требует заголовок `Authorization: Bearer <token>`. Пакет содержит все тесты, лимиты и SHA-256 неизменяемых данных проверки; состояние приёма новых решений на этот хеш не влияет. Один и тот же токен передавайте каталогу и worker через окружение, не публикуйте его. Проверка на локальной базе после импорта задачи: `CATALOG_TEST_DATABASE_URL="$CATALOG_DATABASE_URL" go test ./internal/catalog -run TestPostgresInternalAndPublicTaskViews -count=1`.
