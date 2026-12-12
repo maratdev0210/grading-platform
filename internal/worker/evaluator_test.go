@@ -65,6 +65,7 @@ type testRunStore struct {
 	claim    ClaimedRun
 	result   FinalResult
 	released bool
+	failed   bool
 }
 
 func (s *testRunStore) ClaimRun(context.Context, string, time.Duration) (ClaimedRun, error) {
@@ -80,6 +81,11 @@ func (s *testRunStore) ReleaseRun(context.Context, string, string) error {
 	return nil
 }
 
+func (s *testRunStore) FailRun(context.Context, string, string) error {
+	s.failed = true
+	return nil
+}
+
 func (s *testRunStore) FinishRun(_ context.Context, _, _ string, result FinalResult) error {
 	s.result = result
 	return nil
@@ -87,10 +93,25 @@ func (s *testRunStore) FinishRun(_ context.Context, _, _ string, result FinalRes
 
 type testPackageSource struct {
 	pkg catalog.HashedEvaluationPackage
+	err error
 }
 
 func (s testPackageSource) Fetch(context.Context, string, int) (catalog.HashedEvaluationPackage, error) {
-	return s.pkg, nil
+	return s.pkg, s.err
+}
+
+func TestEvaluatorFinishesInvalidPackageAsTechnicalError(t *testing.T) {
+	store := &testRunStore{claim: ClaimedRun{
+		ID: "run-1", LeaseToken: "lease-1", TaskID: "maximum", TaskVersion: 1,
+		Language: "python", Source: "print(7)",
+	}}
+	evaluator := NewEvaluator(store, testPackageSource{err: ErrPackageInvalid}, &testRunner{})
+	if err := evaluator.Evaluate(context.Background(), "run-1"); err != nil {
+		t.Fatal(err)
+	}
+	if !store.failed || store.released || store.result.Verdict != "" {
+		t.Fatalf("invalid package was not finalized as infrastructure failure: %+v", store)
+	}
 }
 
 type testRunner struct {

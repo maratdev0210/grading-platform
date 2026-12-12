@@ -143,6 +143,35 @@ func (s *PostgresStore) ReleaseRun(ctx context.Context, runID, token string) err
 	return nil
 }
 
+// FailRun records an infrastructure failure without assigning a score to the code.
+func (s *PostgresStore) FailRun(ctx context.Context, runID, token string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin technical failure: %w", err)
+	}
+	defer tx.Rollback(ctx)
+	var submissionID string
+	err = tx.QueryRow(ctx, `UPDATE submissions.evaluation_runs
+		SET status='technical_error', verdict='technical_error', score=NULL,
+			finished_at=now(), lease_token=NULL, lease_until=NULL
+		WHERE id=$1 AND lease_token=$2 AND status='running' AND lease_until > now()
+		RETURNING submission_id::text`, runID, token).Scan(&submissionID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrLeaseLost
+	}
+	if err != nil {
+		return fmt.Errorf("record technical failure: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE submissions.submissions
+		SET status='technical_error', updated_at=now() WHERE id=$1`, submissionID); err != nil {
+		return fmt.Errorf("update failed submission: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit technical failure: %w", err)
+	}
+	return nil
+}
+
 func (s *PostgresStore) FinishRun(ctx context.Context, runID, token string, result FinalResult) error {
 	packageHash, err := hex.DecodeString(result.PackageSHA256)
 	if err != nil || len(packageHash) != 32 || strings.TrimSpace(result.ImageDigest) == "" || !validVerdict(result.Verdict) {
@@ -178,14 +207,16 @@ func (s *PostgresStore) FinishRun(ctx context.Context, runID, token string, resu
 		}
 	}
 	status := "completed"
+	var score any = result.Score
 	if result.Verdict == "technical_error" {
 		status = "technical_error"
+		score = nil
 	}
 	if _, err := tx.Exec(ctx, `UPDATE submissions.evaluation_runs
 		SET status=$3, verdict=$4, score=$5, test_package_sha256=$6,
 			image_digest=$7, finished_at=now(), lease_token=NULL, lease_until=NULL
 		WHERE id=$1 AND lease_token=$2`, runID, token, status, result.Verdict,
-		result.Score, packageHash, result.ImageDigest); err != nil {
+		score, packageHash, result.ImageDigest); err != nil {
 		return fmt.Errorf("finish evaluation run: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `UPDATE submissions.submissions

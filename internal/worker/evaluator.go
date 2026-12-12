@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/maratdev0210/grading-platform/internal/catalog"
@@ -16,6 +17,7 @@ type RunStore interface {
 	ClaimRun(context.Context, string, time.Duration) (ClaimedRun, error)
 	RenewLease(context.Context, string, string, time.Duration) error
 	ReleaseRun(context.Context, string, string) error
+	FailRun(context.Context, string, string) error
 	FinishRun(context.Context, string, string, FinalResult) error
 }
 
@@ -49,15 +51,25 @@ func (e *Evaluator) Evaluate(ctx context.Context, runID string) (returnErr error
 			returnErr = errors.Join(returnErr, fmt.Errorf("release failed run: %w", err))
 		}
 	}()
+	failPermanently := func(cause error) error {
+		if err := e.store.FailRun(ctx, runID, claim.LeaseToken); err != nil {
+			return fmt.Errorf("record technical failure after %v: %w", cause, err)
+		}
+		log.Printf("evaluation run %s ended with technical error: %v", runID, cause)
+		return nil
+	}
 	if claim.Language != catalog.PythonLanguage {
-		return errors.New("unsupported submission language")
+		return failPermanently(errors.New("unsupported submission language"))
 	}
 	pkg, err := e.packages.Fetch(ctx, claim.TaskID, claim.TaskVersion)
 	if err != nil {
+		if errors.Is(err, ErrPackageInvalid) || errors.Is(err, ErrPackageNotFound) {
+			return failPermanently(err)
+		}
 		return fmt.Errorf("load evaluation package: %w", err)
 	}
 	if err := validatePackage(pkg, claim.TaskID, claim.TaskVersion); err != nil {
-		return err
+		return failPermanently(err)
 	}
 	results := make([]TestResult, 0, len(pkg.Tests))
 	verdict := "accepted"
@@ -70,7 +82,7 @@ func (e *Evaluator) Evaluate(ctx context.Context, runID string) (returnErr error
 			return fmt.Errorf("run test %q: %w", test.ID, err)
 		}
 		if !validOutcome(outcome.Outcome) || outcome.Outcome == "not_run" {
-			return fmt.Errorf("runner returned invalid outcome %q", outcome.Outcome)
+			return failPermanently(fmt.Errorf("runner returned invalid outcome %q", outcome.Outcome))
 		}
 		results = append(results, TestResult{Index: index, ID: test.ID,
 			Outcome: outcome.Outcome, DurationMS: outcome.DurationMS})

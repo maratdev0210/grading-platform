@@ -99,6 +99,28 @@ func TestPostgresRunLeaseAndCompletion(t *testing.T) {
 		t.Fatalf("stored test results=%d, error=%v", count, err)
 	}
 
+	failed, err := submissionStore.Create(ctx, user.ID, request, "worker-key-failed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failedClaim, err := store.ClaimRun(ctx, failed.RunID, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FailRun(ctx, failed.RunID, failedClaim.LeaseToken); err != nil {
+		t.Fatal(err)
+	}
+	failedDetail, err := submissionStore.Find(ctx, user.ID, failed.ID)
+	if err != nil || failedDetail.Status != "technical_error" || failedDetail.Verdict == nil || *failedDetail.Verdict != "technical_error" || failedDetail.Score != nil {
+		t.Fatalf("technical failure must have no score: %+v, %v", failedDetail, err)
+	}
+	if _, err := store.ClaimRun(ctx, failed.RunID, 30*time.Second); !errors.Is(err, ErrRunFinished) {
+		t.Fatalf("technical failure was claimed again: %v", err)
+	}
+	if err := store.FailRun(ctx, failed.RunID, failedClaim.LeaseToken); !errors.Is(err, ErrLeaseLost) {
+		t.Fatalf("duplicate technical failure was accepted: %v", err)
+	}
+
 	second, err := submissionStore.Create(ctx, user.ID, request, "worker-key-2")
 	if err != nil {
 		t.Fatal(err)
