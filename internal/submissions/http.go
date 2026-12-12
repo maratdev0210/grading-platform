@@ -103,10 +103,11 @@ func (h *handler) create(w http.ResponseWriter, r *http.Request) {
 	}
 	status := http.StatusOK
 	if accepted.Created {
-		status = http.StatusCreated
+		status = http.StatusAccepted
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Location", "/api/submissions/"+accepted.ID)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(struct {
 		ID     string `json:"id"`

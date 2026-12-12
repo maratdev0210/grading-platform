@@ -115,14 +115,17 @@ func TestCreateSubmissionHTTP(t *testing.T) {
 	}
 	catalogStore.task.AcceptingSubmissions = true
 	created := send(body, "key-1", true)
-	if created.Code != http.StatusCreated {
+	if created.Code != http.StatusAccepted {
 		t.Fatalf("created status=%d body=%s", created.Code, created.Body.String())
+	}
+	if location := created.Header().Get("Location"); location != "/api/submissions/submission-1" {
+		t.Fatalf("created location=%q", location)
 	}
 	var response map[string]any
 	if err := json.Unmarshal(created.Body.Bytes(), &response); err != nil || response["id"] != "submission-1" || response["runId"] != "run-1" || response["status"] != "queued" {
 		t.Fatalf("created response=%v, error=%v", response, err)
 	}
-	if got := send(body, "key-1", true); got.Code != http.StatusOK || got.Body.String() != created.Body.String() {
+	if got := send(body, "key-1", true); got.Code != http.StatusOK || got.Body.String() != created.Body.String() || got.Header().Get("Location") != created.Header().Get("Location") {
 		t.Fatalf("repeat status=%d body=%s", got.Code, got.Body.String())
 	}
 	changed := `{"taskId":"maximum","taskVersion":1,"language":"python","source":"print(8)\n"}`
